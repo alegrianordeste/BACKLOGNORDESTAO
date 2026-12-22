@@ -74,7 +74,7 @@ tr.cl{cursor:pointer;transition:background .2s}tr.cl:hover{background:var(--azl)
 .tile span:last-child{min-width:0;overflow-wrap:normal}
 .tile:hover{border-color:var(--c);transform:translateY(-3px) scale(1.03);box-shadow:0 8px 18px #1d4ed822}
 .av{width:34px;height:34px;flex:none;border-radius:50%;background:var(--c);color:#fff;display:grid;place-items:center;font-weight:800}
-.av.big{width:84px;height:84px;font-size:36px;margin:8px auto;box-shadow:0 0 0 6px #fff,0 0 0 9px var(--c);animation:pop .5s both}
+.av.big{display:grid;width:84px;height:84px;font-size:36px;margin:8px auto;box-shadow:0 0 0 6px #fff,0 0 0 9px var(--c);animation:pop .5s both}
 .voltar{position:absolute;left:16px;top:16px;border:0;background:var(--azl);color:var(--az2);border-radius:99px;padding:6px 14px;font-weight:800}
 .pw{position:relative;margin-top:10px}.pw input{width:100%;padding:14px 48px 14px 16px;border-radius:16px;border:2px solid var(--ln);font-size:16px}
 .pw input:focus{border-color:var(--az);outline:0}.pw button{position:absolute;right:8px;top:7px;border:0;background:none;font-size:20px}
@@ -101,6 +101,10 @@ th,td{padding:8px 8px}
 }
 @media(max-width:400px){.tile{font-size:12.5px;gap:6px;padding:8px 6px}.av{width:26px;height:26px;font-size:13px}}
 @media(max-width:340px){.tiles{grid-template-columns:1fr}}
+
+.opc{display:grid;gap:8px;margin:12px 0}.opc .btn{text-align:left;border-radius:14px}
+.btn:disabled{opacity:.5;cursor:default;transform:none}
+.top .btn{white-space:nowrap}
 
 /* ===== TEMA ESCURO COM REFLEXOS (telas internas) ===== */
 .bgfx{display:none}
@@ -197,7 +201,8 @@ body.dk :focus-visible{outline-color:#ffb3c0}
 // ====== CONFIGURAÇÃO: cole aqui os dados do seu projeto Supabase (Settings > API) ======
 const SUPA_URL='https://wtnhogejrulrzfwnzmho.supabase.co', SUPA_KEY='sb_publishable_x3kAtxmDXbbosO7Z09mRqQ_nhy51JDL';
 // Sem isso preenchido, o site roda em MODO DEMONSTRAÇÃO (dados só neste navegador).
-const LOJAS=['Boa Vista','Center Sul','Guararapes','Manaíra','North Way','Plaza','Patteo','Recife','Riomar','Tacaruna'];
+const LOJAS_BASE=['Boa Vista','Center Sul','Guararapes','Manaíra','North Way','Plaza','Patteo','Recife','Riomar','Tacaruna'];
+const LOJAS=[...LOJAS_BASE];   // recebe também as lojas criadas pelo administrador
 const LCOR=['#1d4ed8','#0891b2','#7c3aed','#db2777','#ea580c','#65a30d','#0d9488','#4f46e5','#b91c1c','#ca8a04'];
 const MESES=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
 const MCOR=['#2563eb','#c026d3','#0d9488','#ea580c','#16a34a','#9333ea','#dc2626','#0284c7','#ca8a04','#be185d','#1e3a8a','#8f1d2c'];
@@ -206,7 +211,8 @@ const PESSOAS=[['rivaldo','Rivaldo','#8f1d2c'],['luciene','Luciene','#7c3aed'],[
 const slug=s=>s.toLowerCase().normalize('NFD').replace(/[^a-z]/g,'');
 // usuários do modo demonstração (no Supabase eles ficam na tabela "perfis")
 const DEMO={adm:{senha:'adm123',papel:'adm'},rivaldo:{senha:'rivaldo123',papel:'rivaldo'},luciene:{senha:'luciene123',papel:'detalhe'},priscylla:{senha:'priscylla123',papel:'detalhe'}};
-LOJAS.forEach(l=>DEMO[slug(l)]={senha:slug(l)+'123',papel:'loja',loja:l});
+LOJAS_BASE.forEach(l=>DEMO[slug(l)]={senha:slug(l)+'123',papel:'loja',loja:l});
+let EXTRAS=[],PERFIS_OK=true;   // perfis criados pelo administrador
 try{const t=JSON.parse(localStorage.getItem('senhas')||'{}');for(const k in t)if(DEMO[k])DEMO[k].senha=t[k]}catch(_){}
 
 const $=s=>document.querySelector(s), e=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -215,7 +221,7 @@ const parse=s=>{const[a,b,c]=s.split('-');return new Date(+a,+b-1,+c)};
 const br=s=>s?s.split('-').reverse().join('/'):'';
 const sexta=(d,add)=>{const x=new Date(d),m=(x.getDay()+6)%7;x.setDate(x.getDate()+add-m);return x};
 const payday=s=>sexta(parse(s),11);            // sexta da semana seguinte à instalação
-const now=new Date();
+let now=new Date();
 let S={cred:null,user:null,y:now.getFullYear(),m:now.getMonth(),view:'painel',data:[],f:{q:'',loja:'',status:'',pago:''},sb:null};
 
 // ====== situação do pagamento (automática, exceto "Pago", que é marcado à mão) ======
@@ -228,7 +234,13 @@ function pay(o){
 // ====== dados ======
 const DB={
   async load(){
-    if(S.sb){const{data,error}=await S.sb.rpc('listar',S.cred);if(error)throw error;return data}
+    if(S.sb){const{data,error}=await S.sb.rpc('listar',S.cred);if(error)throw error;
+      const tudo=data||[];
+      // o Supabase entrega no máximo 1000 linhas por vez: busca o restante
+      if(tudo.length===1000){const ids=new Set(tudo.map(o=>o.id));
+        for(let i=1000;;i+=1000){const r=await S.sb.rpc('listar',S.cred).range(i,i+999);if(r.error)throw r.error;
+          const novas=(r.data||[]).filter(o=>!ids.has(o.id));novas.forEach(o=>{ids.add(o.id);tudo.push(o)});if(novas.length<1000)break}}
+      return tudo}
     try{const t=localStorage.getItem('ordens');if(t)return JSON.parse(t)}catch(_){}
     return seed();
   },
@@ -251,38 +263,61 @@ function seed(){
 const U=()=>S.user,vendoTudo=()=>U().papel!=='loja',podeEditar=()=>['loja','rivaldo','adm'].includes(U().papel),detalhado=()=>['detalhe','adm'].includes(U().papel);
 const visiveis=()=>S.data.filter(o=>vendoTudo()||o.loja===U().loja);
 const doMes=()=>visiveis().filter(o=>{const d=parse(o.data);return d.getFullYear()===S.y&&d.getMonth()===S.m});
-const lc=l=>LCOR[LOJAS.indexOf(l)]||'#64748b';
-const toast=t=>{const d=document.createElement('div');d.className='toast';d.textContent=t;document.body.append(d);setTimeout(()=>d.remove(),2600)};
+const lc=l=>{const i=LOJAS.indexOf(l);return i<0?'#64748b':LCOR[i%LCOR.length]};
+// junta as lojas fixas, as criadas pelo administrador e as que aparecem nas vendas
+function montarLojas(){const x=[...EXTRAS.filter(p=>p.papel==='loja').map(p=>p.loja),...S.data.map(o=>o.loja)];
+  LOJAS.splice(0,LOJAS.length,...new Set([...LOJAS_BASE,...x.filter(Boolean)]))}
+async function carregarExtras(){
+  try{
+    if(S.sb){const{data,error}=await S.sb.rpc('perfis_publicos');if(error)throw error;EXTRAS=data||[]}
+    else{EXTRAS=JSON.parse(localStorage.getItem('perfis_extras')||'[]');EXTRAS.forEach(p=>DEMO[p.chave]={senha:p.senha,papel:p.papel,loja:p.loja})}
+    PERFIS_OK=true;
+  }catch(_){PERFIS_OK=false}   // SQL novo ainda não instalado: o site segue funcionando com os perfis fixos
+  montarLojas();
+}
+const PAPEIS={loja:'Loja',detalhe:'Equipe: consulta detalhada',rivaldo:'Equipe: edita todas as lojas',adm:'Administrador'};
+// todos os acessos: [chave, nome, papel, cor, foi criado pelo painel]
+const contas=()=>[...LOJAS_BASE.map(l=>[slug(l),l,'loja',lc(l)]),...PESSOAS.map(p=>[p[0],p[1],DEMO[p[0]].papel,p[2]]),
+  ...EXTRAS.map(p=>[p.chave,p.nome,p.papel,p.papel==='loja'?lc(p.loja):'#0f766e',true])];
+const toast=t=>{document.querySelectorAll('.toast').forEach(x=>x.remove());const d=document.createElement('div');d.className='toast';d.textContent=t;document.body.append(d);setTimeout(()=>d.remove(),2600)};
 
 // ====== telas ======
 function login(msg=''){
   document.body.classList.remove('dk');
-  const pessoas=PESSOAS;
-  const tile=(k,n,c,i)=>`<button class="tile" data-k="${k}" style="--c:${c};animation-delay:${i*45}ms"><span class="av">${n[0]}</span><span>${n}</span></button>`;
+  const tile=(a,i)=>`<button class="tile" data-k="${e(a[0])}" style="--c:${a[3]};animation-delay:${i*45}ms"><span class="av">${e(a[1][0])}</span><span>${e(a[1])}</span></button>`;
   const passo1=()=>{
+    const lojas=contas().filter(a=>a[2]==='loja'),equipe=contas().filter(a=>a[2]!=='loja');
     $('#app').innerHTML=`<div class="lgbg"><i class="blob b1"></i><i class="blob b2"></i><i class="blob b3"></i>
     <div class="lgcard"><div class="logo">📈</div><h1>BACKLOG NORDESTÃO</h1><p class="sub">${msg||'Quem está entrando? Toque no seu nome ou na sua loja.'}</p>
-    <h3>Lojas</h3><div class="tiles">${LOJAS.map((l,i)=>tile(slug(l),l,lc(l),i)).join('')}</div>
-    <h3>Equipe</h3><div class="tiles">${pessoas.map((p,i)=>tile(p[0],p[1],p[2],i+10)).join('')}</div></div></div>`;
+    <h3>Lojas</h3><div class="tiles">${lojas.map(tile).join('')}</div>
+    <h3>Equipe</h3><div class="tiles">${equipe.map((a,i)=>tile(a,i+lojas.length)).join('')}</div></div></div>`;
     document.querySelectorAll('.tile').forEach(b=>b.onclick=()=>passo2(b.dataset.k,b.querySelector('span:last-child').textContent,b.style.getPropertyValue('--c')));
   };
   const passo2=(k,nome,cor)=>{
     $('#app').innerHTML=`<div class="lgbg"><i class="blob b1"></i><i class="blob b2"></i><i class="blob b3"></i>
-    <div class="lgcard small"><button class="voltar" id="vt">‹ Trocar</button><div class="av big" style="--c:${cor}">${nome[0]}</div><h1>${e(nome)}</h1>
+    <div class="lgcard small"><button class="voltar" id="vt">‹ Trocar</button><div class="av big" style="--c:${cor}">${e(nome[0])}</div><h1>${e(nome)}</h1>
     <p class="sub">Digite a senha para entrar</p><div class="pw"><input id="p" type="password" placeholder="Senha" autocomplete="current-password" autofocus><button id="ver" aria-label="Mostrar senha" type="button">👁</button></div>
     <div class="err" id="er"></div><button class="btn" id="go">Entrar</button>
-    ${S.sb||DEMO[k].senha!==k+'123'?'':`<p class="demo">Modo demonstração: a senha é <b>${k}123</b></p>`}</div></div>`;
+    ${S.sb||DEMO[k].senha!==k+'123'?'':`<p class="demo">Modo demonstração: a senha é <b>${e(k)}123</b></p>`}</div></div>`;
     $('#vt').onclick=()=>{msg='';passo1()};
     $('#ver').onclick=()=>{const p=$('#p');p.type=p.type==='password'?'text':'password'};
+    const falhou=t=>{const c=$('.lgcard');c.classList.remove('shake');void c.offsetWidth;c.classList.add('shake');$('#er').textContent=t;$('#p').select()};
     const go=async()=>{
+      const bt=$('#go');if(bt.disabled)return;bt.disabled=true;$('#er').textContent='';
+      const senha=$('#p').value,rede=er=>!navigator.onLine||/fetch|network|load failed/i.test(er&&er.message||'');
       try{
-        if(S.sb){const{data,error}=await S.sb.rpc('entrar',{k,s:$('#p').value});if(error)throw error;S.user={nome:data.nome,papel:data.papel,loja:data.loja}}
-        else{const d=DEMO[k];if(!d||d.senha!==$('#p').value)throw 0;S.user={nome,papel:d.papel,loja:d.loja}}
-        S.cred={k,s:$('#p').value};S.data=await DB.load();S.view='painel';draw();
-      }catch(_){const c=$('.lgcard');c.classList.remove('shake');void c.offsetWidth;c.classList.add('shake');$('#er').textContent='Senha incorreta. Confira e tente de novo.';$('#p').select()}};
+        try{
+          if(S.sb){const{data,error}=await S.sb.rpc('entrar',{k,s:senha});if(error)throw error;S.user={nome:data.nome,papel:data.papel,loja:data.loja}}
+          else{const d=DEMO[k];if(!d||d.senha!==senha)throw 0;S.user={nome,papel:d.papel,loja:d.loja}}
+        }catch(er){falhou(rede(er)?'Sem conexão. Verifique a internet e tente de novo.':'Senha incorreta. Confira e tente de novo.');return}
+        try{S.cred={k,s:senha};await carregarExtras();S.data=await DB.load();montarLojas()}
+        catch(_){S.user=null;S.cred=null;falhou('Não foi possível carregar as vendas. Tente de novo.');return}
+        S.view='painel';S.f={q:'',loja:'',status:'',pago:''};draw();
+      }finally{bt.disabled=false}};
     $('#go').onclick=go;$('#p').addEventListener('keydown',ev=>{if(ev.key==='Enter')go()});setTimeout(()=>$('#p')&&$('#p').focus(),50);
   };
   passo1();
+  carregarExtras().then(()=>{if(!S.user&&$('.lgcard:not(.small)'))passo1()});
 }
 function stats(L){const t=L.length,c=L.filter(o=>o.status==='INSTALADA').length;
   return{t,and:L.filter(o=>o.status==='ANDAMENTO').length,c,pen:L.filter(o=>o.status==='PENDENCIADA').length,can:L.filter(o=>o.status==='CANCELADA').length,pct:t?(c/t*100).toFixed(1).replace('.',',')+'%':'—',cb:L.filter(o=>o.plano==='COMBO').length,av:L.filter(o=>o.plano==='AVULSA').length}}
@@ -293,14 +328,16 @@ function donut(items){const tot=items.reduce((a,i)=>a+i[1],0)||1;let ac=0;
   return`<div class="donut" style="background:conic-gradient(${g||'#dbe4f7 0 100%'})"></div><div class="leg">${items.map(i=>`<span><span class="dot" style="background:${i[2]}"></span>${i[0]}: ${i[1]}</span>`).join('')}</div>`}
 function draw(){
   document.body.classList.add('dk');
+  now=new Date();montarLojas();
   const L=doMes(),s=stats(L),cor=MCOR[S.m],pg=S.view;
   const tab=(v,t)=>`<button class="${pg===v?'on':''}" data-v="${v}">${t}</button>`;
-  $('#app').innerHTML=`<div class="top"><h1>BACKLOG NORDESTÃO${U().loja?' · '+e(U().loja):''}</h1><span>Olá, ${e(U().nome)}</span><button class="btn gh" id="sair">Sair</button></div>
+  $('#app').innerHTML=`<div class="top"><h1>BACKLOG NORDESTÃO${U().loja?' · '+e(U().loja):''}</h1><span>Olá, ${e(U().nome)}</span><button class="btn gh" id="xls">⬇ Excel</button><button class="btn gh" id="sair">Sair</button></div>
   <div class="nav">${tab('painel','Resumo')}${tab('ordens','Todas as vendas')}${tab('pendenciadas','Pendenciadas')}${U().papel==='adm'?tab('acessos','Acessos e senhas'):''}${podeEditar()?'<button class="btn vm" id="novo" style="margin-left:auto">+ Nova venda</button>':''}</div><main>
   ${pg==='pendenciadas'||pg==='acessos'?'':`<div class="mes"><button id="ant" aria-label="Mês anterior">‹</button><b style="background:${cor}">${MESES[S.m]} ${S.y}</b><button id="prox" aria-label="Próximo mês">›</button></div>`}
   <div id="v"></div></main>`;
   document.querySelectorAll('.nav [data-v]').forEach(b=>b.onclick=()=>{S.view=b.dataset.v;if(b.dataset.v!=='ordens')S.f={q:'',loja:'',status:'',pago:''};draw()});
-  $('#sair').onclick=async()=>{S.user=null;S.cred=null;login()};
+  $('#sair').onclick=()=>{S.user=null;S.cred=null;S.data=[];login()};
+  $('#xls').onclick=exportar;
   if($('#novo'))$('#novo').onclick=()=>form();
   if($('#ant'))$('#ant').onclick=()=>{S.m--;if(S.m<0){S.m=11;S.y--}draw()};
   if($('#prox'))$('#prox').onclick=()=>{S.m++;if(S.m>11){S.m=0;S.y++}draw()};
@@ -330,7 +367,7 @@ function painel(L,s){
     ${stack(SEG)}${stack(MIX,true)}</div>
   <div class="card hero-ring"><span class="lb">Taxa de instalação</span>
     <div class="ring"><svg viewBox="0 0 120 120" aria-hidden="true"><defs><linearGradient id="rg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#60a5fa"/><stop offset="1" stop-color="#22c55e"/></linearGradient></defs><circle cx="60" cy="60" r="52" class="rt"/>${pct>0?`<circle cx="60" cy="60" r="52" class="rf" stroke="url(#rg)" style="stroke-dasharray:${(pct*3.2673).toFixed(1)} 327"/>`:''}</svg>
-    <div class="rc"><strong data-n="${pct.toFixed(1)}" data-d="1" data-s="%">${s.pct}</strong></div></div>
+    <div class="rc"><strong ${s.t?`data-n="${pct.toFixed(1)}" data-d="1" data-s="%"`:''}>${s.pct}</strong></div></div>
     <p class="mut" style="margin:0">${s.c} de ${s.t} vendas instaladas</p>${ppChip}</div></div>
   <div class="kpis" style="margin-top:16px">${K(0,'Em andamento',s.and,ps.and,{status:'ANDAMENTO'},'',false,'',true)}${K(1,'Instaladas',s.c,ps.c,{status:'INSTALADA'})}${K(2,'Pendenciadas · ver todas',s.pen,ps.pen,null,'alerta',true,'data-pen="1"')}${K(3,'Canceladas',s.can,ps.can,{status:'CANCELADA'},'',true)}</div>`;
   const dayChart=`<div class="card"><h2>Ritmo do mês</h2><p class="mut">${best?`Melhor dia: <b style="color:#86efac">${String(bi+1).padStart(2,'0')}/${String(S.m+1).padStart(2,'0')}</b> com ${best} venda(s)`:'Sem vendas neste mês.'}${isCur?' · <b style="color:#f0abfc">hoje</b> em rosa':''}</p>
@@ -347,7 +384,7 @@ function painel(L,s){
   h+=`<h2 class="sec">Fique de olho</h2>${alts?`<div class="alts">${alts}</div>`:'<div class="hint" style="margin-top:10px">Tudo em dia: nenhuma pendência para acompanhar.</div>'}`;
   if(vendoTudo()){
     h+=`<div class="card"><h2>Resultado por loja</h2><table><tr><th>Loja<th>Total<th>Andamento<th>Instaladas<th>Pendenc.<th>Cancel.<th>% sucesso<th>Combos<th>Avulsas</tr>`+
-    LOJAS.map(l=>{const x=stats(L.filter(o=>o.loja===l));return`<tr class="cl" data-loja="${l}"><td><span class="dot" style="background:${lc(l)}"></span>${l}<td>${x.t}<td>${x.and}<td>${x.c}<td>${x.pen}<td>${x.can}<td>${x.pct}<td>${x.cb}<td>${x.av}</tr>`}).join('')+
+    LOJAS.map(l=>{const x=stats(L.filter(o=>o.loja===l));return`<tr class="cl" data-loja="${e(l)}"><td><span class="dot" style="background:${lc(l)}"></span>${e(l)}<td>${x.t}<td>${x.and}<td>${x.c}<td>${x.pen}<td>${x.can}<td>${x.pct}<td>${x.cb}<td>${x.av}</tr>`}).join('')+
     `<tr style="font-weight:800;background:var(--azl)"><td>TOTAL<td>${s.t}<td>${s.and}<td>${s.c}<td>${s.pen}<td>${s.can}<td>${s.pct}<td>${s.cb}<td>${s.av}</tr></table></div>`;
   }
   if(detalhado()){
@@ -366,17 +403,18 @@ function painel(L,s){
 }
 function tabela(L,msg){
   return`<table><tr><th>Data<th>Loja<th>Cliente<th>CPF<th>Plano<th>Status<th>Informações<th>Instalado em<th>Consultor<th>Pagamento</tr>`+
-  (L.map(o=>{const p=pay(o);return`<tr class="cl" data-id="${o.id}"><td>${br(o.data)}<td><span class="dot" style="background:${lc(o.loja)}"></span>${e(o.loja)}<td>${e(o.cliente)}<td>${e(o.cpf)}<td>${o.plano}<td><span class="tag s-${o.status}">${STAT[o.status]}</span><td>${e(o.info)}<td>${br(o.instalado)}<td>${e(o.consultor)}<td><span class="tag ${p[1]}">${p[0]}</span></tr>`}).join('')||`<tr><td colspan=10>${msg}</tr>`)+'</table>'}
-const abrir=()=>document.querySelectorAll('tr[data-id]').forEach(r=>r.onclick=()=>form(S.data.find(o=>o.id===r.dataset.id)));
+  (L.map(o=>{const p=pay(o);return`<tr class="cl" data-id="${e(o.id)}"><td>${br(o.data)}<td><span class="dot" style="background:${lc(o.loja)}"></span>${e(o.loja)}<td>${e(o.cliente)}<td>${e(o.cpf)}<td>${e(o.plano)}<td><span class="tag s-${e(o.status)}">${e(STAT[o.status]||o.status)}</span><td>${e(o.info)}<td>${br(o.instalado)}<td>${e(o.consultor)}<td><span class="tag ${p[1]}">${p[0]}</span></tr>`}).join('')||`<tr><td colspan=10>${msg}</tr>`)+'</table>'}
+const abrir=()=>document.querySelectorAll('tr[data-id]').forEach(r=>r.onclick=()=>form(S.data.find(o=>String(o.id)===r.dataset.id)));
+const filtra=(o,f,q)=>(!f.loja||o.loja===f.loja)&&(!f.status||o.status===f.status)&&(!f.pago||pay(o)[0]===f.pago)&&(!q||(o.cliente+o.cpf+o.ordem).toLowerCase().includes(q));
 function ordens(L){
   const f=S.f;
   $('#v').innerHTML=`<div class="card"><div class="tools"><input id="q" placeholder="Buscar por nome, CPF ou ordem" value="${e(f.q)}">
-  ${vendoTudo()?`<select id="fl"><option value="">Todas as lojas${LOJAS.map(l=>`<option ${f.loja===l?'selected':''}>${l}`).join('')}</select>`:''}
+  ${vendoTudo()?`<select id="fl"><option value="">Todas as lojas${LOJAS.map(l=>`<option ${f.loja===l?'selected':''}>${e(l)}`).join('')}</select>`:''}
   <select id="fs"><option value="">Todos os status${Object.entries(STAT).map(([k,v])=>`<option value="${k}" ${f.status===k?'selected':''}>${v}`).join('')}</select>
   <select id="fp"><option value="">Todos os pagamentos${['Pago','Será pago essa semana','Será pago na próxima semana','Pendente instalação','Não elegível'].map(v=>`<option ${f.pago===v?'selected':''}>${v}`).join('')}</select></div>
   <div id="res"></div></div>`;
   const lista=()=>{const f=S.f,q=f.q.toLowerCase();
-    const R=L.filter(o=>(!f.loja||o.loja===f.loja)&&(!f.status||o.status===f.status)&&(!f.pago||pay(o)[0]===f.pago)&&(!q||(o.cliente+o.cpf+o.ordem).toLowerCase().includes(q)));
+    const R=L.filter(o=>filtra(o,f,q));
     $('#res').innerHTML=`<p style="color:var(--mut)">${R.length} venda(s). ${podeEditar()?'Toque em uma linha para editar.':'Toque em uma linha para ver os detalhes.'}</p>${tabela(R,'Nenhuma venda encontrada com esses filtros.')}`;abrir()};
   const ap=()=>{S.f={q:$('#q').value,loja:$('#fl')?.value||'',status:$('#fs').value,pago:$('#fp').value};lista()};
   ['fl','fs','fp'].forEach(i=>$('#'+i)&&($('#'+i).onchange=ap));
@@ -384,18 +422,53 @@ function ordens(L){
   lista();
 }
 function acessos(){
-  const all=[...LOJAS.map(l=>[slug(l),l,'Loja',lc(l)]),...PESSOAS.map(p=>[p[0],p[1],p[0]==='adm'?'Administrador':'Equipe',p[2]])];
-  $('#v').innerHTML=`<div class="card"><h2>Acessos e senhas</h2><p class="hint">Escolha quem vai receber uma senha nova e toque em "Redefinir senha". A nova senha vale na hora.</p><table><tr><th>Quem<th>Tipo<th></tr>${all.map(a=>`<tr><td><span class="dot" style="background:${a[3]}"></span>${e(a[1])}<td>${a[2]}<td><button class="btn" data-k="${a[0]}" data-n="${e(a[1])}">Redefinir senha</button></tr>`).join('')}</table></div>`;
+  const all=contas();
+  $('#v').innerHTML=`<div class="card"><h2>Adicionar novo perfil</h2>${PERFIS_OK?`<div class="f">
+    <label>Nome que aparece na tela de entrada<input id="pn" maxlength="40" autocomplete="off"></label>
+    <label>Tipo de acesso<select id="pp">${Object.entries(PAPEIS).map(([v,t])=>`<option value="${v}">${t}`).join('')}</select></label>
+    <label id="pl">Loja (escolha ou digite uma nova)<input id="pj" list="pls" maxlength="40" autocomplete="off"><datalist id="pls">${LOJAS.map(l=>`<option value="${e(l)}">`).join('')}</datalist></label>
+    <label>Senha (mínimo 4 caracteres)<input id="ps" type="text" autocomplete="off"></label></div>
+    <p class="mut" id="pd" style="margin-top:10px"></p><button class="btn" id="pc">Criar perfil</button>`
+    :'<p class="hint">Falta um passo para liberar esta função: rode o arquivo <b>criar-perfis.sql</b> no Supabase (SQL Editor) e recarregue o site.</p>'}</div>
+  <div class="card"><h2>Acessos e senhas</h2><p class="hint">Escolha quem vai receber uma senha nova e toque em "Redefinir senha". A nova senha vale na hora.</p><table><tr><th>Quem<th>Tipo<th></tr>${all.map(a=>`<tr><td><span class="dot" style="background:${a[3]}"></span>${e(a[1])}<td>${PAPEIS[a[2]]||e(a[2])}<td><button class="btn" data-k="${e(a[0])}" data-n="${e(a[1])}">Redefinir senha</button>${a[4]?` <button class="btn vm" data-x="${e(a[0])}" data-n="${e(a[1])}">Excluir</button>`:''}</tr>`).join('')}</table></div>`;
+  if(PERFIS_OK){
+    const ajuda={loja:'Vê, cadastra e edita somente as vendas da própria loja.',detalhe:'Vê todas as lojas e os pagamentos, sem editar.',rivaldo:'Vê, cadastra, edita e exclui vendas de todas as lojas.',adm:'Acesso total, inclusive criar perfis e trocar senhas.'};
+    const muda=()=>{const p=$('#pp').value;$('#pl').style.display=p==='loja'?'':'none';$('#pd').textContent=ajuda[p]};
+    $('#pp').onchange=muda;muda();
+    $('#pc').onclick=async()=>{
+      const nome=$('#pn').value.trim(),papel=$('#pp').value,senha=$('#ps').value,chave=slug(nome);
+      let loja=papel==='loja'?($('#pj').value.trim()||nome):null;
+      if(loja)loja=LOJAS.find(l=>slug(l)===slug(loja))||loja;
+      if(chave.length<2){toast('Digite um nome com pelo menos 2 letras.');return}
+      if(senha.length<4){toast('A senha precisa ter pelo menos 4 caracteres.');return}
+      if(contas().some(a=>a[0]===chave)){toast('Já existe um perfil com esse nome.');return}
+      $('#pc').disabled=true;
+      try{
+        if(S.sb){const{error}=await S.sb.rpc('perfil_criar',{...S.cred,p_chave:chave,p_nome:nome,p_papel:papel,p_loja:loja,p_senha:senha});if(error)throw error}
+        else localStorage.setItem('perfis_extras',JSON.stringify([...EXTRAS,{chave,nome,papel,loja,senha}]));
+        await carregarExtras();draw();toast('Perfil '+nome+' criado');
+      }catch(er){$('#pc').disabled=false;toast('Não foi possível criar: '+(er&&er.message||'tente de novo.'))}
+    };
+  }
+  document.querySelectorAll('button[data-x]').forEach(b=>b.onclick=async()=>{
+    if(!confirm('Excluir o acesso de '+b.dataset.n+'? As vendas já cadastradas continuam salvas.'))return;
+    try{
+      if(S.sb){const{error}=await S.sb.rpc('perfil_excluir',{...S.cred,p_chave:b.dataset.x});if(error)throw error}
+      else{localStorage.setItem('perfis_extras',JSON.stringify(EXTRAS.filter(p=>p.chave!==b.dataset.x)));delete DEMO[b.dataset.x]}
+      await carregarExtras();draw();toast('Perfil excluído');
+    }catch(_){toast('Não foi possível excluir. Tente de novo.')}
+  });
   document.querySelectorAll('button[data-k]').forEach(b=>b.onclick=()=>{
     const m=document.createElement('div');m.className='modal';
-    m.innerHTML=`<div class="box"><h2 style="margin-top:0;color:var(--az2)">Nova senha de ${b.dataset.n}</h2><div class="f"><label class="full">Digite a nova senha (mínimo 4 caracteres)<input id="ns" type="text" autocomplete="off"></label></div>
+    m.innerHTML=`<div class="box"><h2 style="margin-top:0;color:var(--az2)">Nova senha de ${e(b.dataset.n)}</h2><div class="f"><label class="full">Digite a nova senha (mínimo 4 caracteres)<input id="ns" type="text" autocomplete="off"></label></div>
     <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn gh" id="x">Cancelar</button><button class="btn" id="ok">Salvar senha</button></div></div>`;
     document.body.append(m);$('#ns').focus();$('#x').onclick=()=>m.remove();
     $('#ok').onclick=async()=>{const n=$('#ns').value;if(n.length<4){toast('A senha precisa ter pelo menos 4 caracteres.');return}
       try{if(S.sb){const{error}=await S.sb.rpc('senha_definir',{...S.cred,alvo:b.dataset.k,nova:n});if(error)throw error}
-        else{DEMO[b.dataset.k].senha=n;const t=JSON.parse(localStorage.getItem('senhas')||'{}');t[b.dataset.k]=n;localStorage.setItem('senhas',JSON.stringify(t));
-          if(b.dataset.k==='adm')S.cred.s=n}
-        if(S.sb&&b.dataset.k===S.cred.k)S.cred.s=n;
+        else{DEMO[b.dataset.k].senha=n;const x=EXTRAS.find(p=>p.chave===b.dataset.k);
+          if(x){x.senha=n;localStorage.setItem('perfis_extras',JSON.stringify(EXTRAS))}
+          else{const t=JSON.parse(localStorage.getItem('senhas')||'{}');t[b.dataset.k]=n;localStorage.setItem('senhas',JSON.stringify(t))}}
+        if(b.dataset.k===S.cred.k)S.cred.s=n;
         m.remove();toast('Senha de '+b.dataset.n+' atualizada')}catch(_){toast('Não foi possível trocar a senha. Tente de novo.')}};
   });
 }
@@ -404,10 +477,10 @@ function pendenciadas(){
   $('#v').innerHTML=`<div class="card"><h2>Todas as vendas pendenciadas (todos os meses)</h2><p style="color:var(--mut)">${R.length} venda(s) aguardando solução. Toque para atualizar o status.</p>${tabela(R,'Nenhuma pendenciada. Tudo certo!')}</div>`;abrir();
 }
 function form(o){
-  const novo=!o;o=o||{id:'n'+Date.now(),data:iso(now),loja:U().loja||LOJAS[0],cliente:'',cpf:'',ordem:'',plano:'COMBO',status:'ANDAMENTO',info:'',instalado:'',consultor:'',pago:false};
+  const novo=!o;o=o?{...o}:{id:'n'+Date.now(),data:iso(now),loja:U().loja||LOJAS[0],cliente:'',cpf:'',ordem:'',plano:'COMBO',status:'ANDAMENTO',info:'',instalado:'',consultor:'',pago:false};
   const ro=!podeEditar()||(U().papel==='loja'&&o.loja!==U().loja),dis=ro?'disabled':'';
   const I=(k,l,t='text',x='')=>`<label class="${x}">${l}<input type="${t}" id="f_${k}" value="${e(o[k])}" ${dis}></label>`;
-  const SEL=(k,l,opts)=>`<label>${l}<select id="f_${k}" ${dis||(k==='loja'&&!vendoTudo()?'disabled':'')}>${opts.map(([v,t])=>`<option value="${v}" ${o[k]===v?'selected':''}>${t}`).join('')}</select></label>`;
+  const SEL=(k,l,opts)=>`<label>${l}<select id="f_${k}" ${dis||(k==='loja'&&!vendoTudo()?'disabled':'')}>${opts.map(([v,t])=>`<option value="${e(v)}" ${o[k]===v?'selected':''}>${e(t)}`).join('')}</select></label>`;
   const m=document.createElement('div');m.className='modal';
   m.innerHTML=`<div class="box"><h2 style="margin-top:0;color:var(--az2)">${novo?'Nova venda':ro?'Detalhes da venda':'Editar venda'}</h2><div class="f">
   ${I('data','Data da venda','date')}${SEL('loja','Loja',LOJAS.map(l=>[l,l]))}${I('cliente','Nome do cliente','text','full')}${I('cpf','CPF')}${I('ordem','Número da ordem')}
@@ -422,12 +495,49 @@ function form(o){
   m.querySelectorAll('input,select').forEach(i=>i.oninput=prev);prev();
   $('#x').onclick=()=>m.remove();
   if($('#del'))$('#del').onclick=async()=>{if(confirm('Excluir esta venda? Não dá para desfazer.')){try{await DB.del(o.id);m.remove();draw();toast('Venda excluída')}catch(_){toast('Não foi possível excluir. Tente de novo.')}}};
-  if($('#ok'))$('#ok').onclick=async()=>{lerF();
+  if($('#ok'))$('#ok').onclick=async()=>{lerF();const bt=$('#ok');
     if(!o.cliente||!o.data){toast('Preencha a data e o nome do cliente.');return}
     if(o.status==='INSTALADA'&&!o.instalado){toast('Informe a data da instalação.');return}
-    try{await DB.save({...o,instalado:o.instalado||null});if(!o.instalado)o.instalado='';m.remove();if(S.sb)S.data=await DB.load();draw();toast('Venda salva')}catch(_){toast('Não foi possível salvar. Tente de novo.')}};
+    bt.disabled=true;
+    try{await DB.save({...o,instalado:o.instalado||null})}catch(_){bt.disabled=false;toast('Não foi possível salvar. Tente de novo.');return}
+    m.remove();
+    if(S.sb)try{S.data=await DB.load()}catch(_){toast('Venda salva, mas a lista não atualizou. Saia e entre de novo.');return}
+    draw();toast('Venda salva')};
+}
+// ====== exportar para Excel (só as vendas que o perfil pode ver) ======
+let xlsxLib;
+const carregarXlsx=()=>xlsxLib||(xlsxLib=new Promise((ok,no)=>{const s=document.createElement('script');
+  s.src='https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';s.onload=()=>ok(window.XLSX);
+  s.onerror=()=>{xlsxLib=null;s.remove();no()};document.head.append(s)}));
+async function baixarExcel(L,nome){
+  const X=await carregarXlsx();
+  const dia=s=>{if(!s)return'';const[a,m,d]=s.split('-').map(Number);return{t:'n',v:(Date.UTC(a,m-1,d)-Date.UTC(1899,11,30))/864e5,z:'dd/mm/yyyy'}};
+  const linhas=[...L].sort((a,b)=>String(b.data).localeCompare(a.data)).map(o=>[dia(o.data),o.loja||'',o.cliente||'',String(o.cpf||''),String(o.ordem||''),o.plano||'',STAT[o.status]||o.status,o.info||'',dia(o.instalado),o.consultor||'',pay(o)[0],o.status==='INSTALADA'&&o.instalado?dia(iso(payday(o.instalado))):'']);
+  const ws=X.utils.aoa_to_sheet([['Data','Loja','Cliente','CPF','Ordem','Plano','Status','Informações','Instalado em','Consultor','Pagamento','Sexta de pagamento'],...linhas]);
+  ws['!cols']=[11,14,30,15,16,9,15,34,13,16,28,19].map(wch=>({wch}));
+  ws['!autofilter']={ref:ws['!ref']};
+  const wb=X.utils.book_new();X.utils.book_append_sheet(wb,ws,'Vendas');
+  X.writeFile(wb,`vendas_${slug(U().loja||U().nome)}_${nome}.xlsx`);
+}
+function exportar(){
+  const ops=[[`Vendas de ${MESES[S.m]} ${S.y}`,doMes(),`${S.y}-${String(S.m+1).padStart(2,'0')}`],
+    ['Todas as vendas (todos os meses)',visiveis(),'todas'],
+    ['Pendenciadas (todos os meses)',visiveis().filter(o=>o.status==='PENDENCIADA'),'pendenciadas']];
+  if(S.view==='ordens'){const f=S.f,q=f.q.toLowerCase();
+    if(f.q||f.loja||f.status||f.pago)ops.unshift(['Somente o resultado dos filtros',doMes().filter(o=>filtra(o,f,q)),'filtro'])}
+  const m=document.createElement('div');m.className='modal';
+  m.innerHTML=`<div class="box" style="max-width:420px"><h2 style="margin-top:0;color:var(--az2)">Baixar em Excel</h2><div class="opc">${ops.map((o,i)=>`<button class="btn" data-i="${i}" ${o[1].length?'':'disabled'}>${o[0]} · ${o[1].length}</button>`).join('')}</div><button class="btn gh" id="xf">Fechar</button></div>`;
+  document.body.append(m);
+  m.querySelector('#xf').onclick=()=>m.remove();
+  m.querySelectorAll('[data-i]').forEach(b=>b.onclick=async()=>{const o=ops[b.dataset.i];
+    try{await baixarExcel(o[1],o[2]);m.remove();toast('Planilha gerada')}catch(_){toast('Não foi possível gerar o Excel. Verifique a internet.')}});
 }
 // ====== início ======
-if(SUPA_URL&&SUPA_KEY&&window.supabase)S.sb=window.supabase.createClient(SUPA_URL,SUPA_KEY);
-login();
+if(SUPA_URL&&SUPA_KEY&&!window.supabase){
+  // sem a biblioteca do Supabase nada seria salvo no banco: avisa em vez de abrir a demonstração
+  $('#app').innerHTML='<div class="lgbg"><div class="lgcard small"><h1>Sem conexão</h1><p class="sub">Não foi possível carregar o sistema. Verifique a internet.</p><button class="btn" onclick="location.reload()">Tentar de novo</button></div></div>';
+}else{
+  if(SUPA_URL&&SUPA_KEY)S.sb=window.supabase.createClient(SUPA_URL,SUPA_KEY);
+  login();
+}
 </script></body></html>
